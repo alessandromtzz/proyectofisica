@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitor de Física - Arduino A5</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { 
+            font-family: 'Courier New', Courier, monospace; 
+            background-color: #121212; 
+            color: #0f0; /* Estilo 'Hacker' / Osciloscopio */
+            text-align: center; 
+            padding: 20px; 
+        }
+        h1 { text-shadow: 0 0 10px #0f0; }
+        #controls { margin-bottom: 20px; }
+        button { 
+            background-color: #222; 
+            color: #0f0; 
+            border: 2px solid #0f0; 
+            padding: 12px 24px; 
+            font-size: 16px; 
+            cursor: pointer; 
+            font-weight: bold;
+            box-shadow: 0 0 10px #0f0;
+        }
+        button:hover { background-color: #0f0; color: #000; }
+        button:disabled { border-color: #555; color: #555; box-shadow: none; cursor: not-allowed; }
+        
+        #chart-container { 
+            width: 95%; 
+            max-width: 900px; 
+            margin: auto; 
+            background: #000; 
+            padding: 10px; 
+            border: 2px solid #333; 
+        }
+    </style>
+</head>
+<body>
+
+    <h1>📈 Monitor de Campo / Intensidad (Pin A5)</h1>
+    <p>Lectura suavizada (Promedio Móvil)</p>
+    
+    <div id="controls">
+        <button id="connectBtn">🔌 INICIAR LECTURA</button>
+    </div>
+
+    <div id="chart-container">
+        <canvas id="miGrafica"></canvas>
+    </div>
+
+    <script>
+        const ctx = document.getElementById('miGrafica').getContext('2d');
+        
+        // Configuración de la gráfica estilo osciloscopio
+        const chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: Array(100).fill(''), // Mostramos 100 puntos en pantalla
+                datasets: [{
+                    label: 'Intensidad Promedio',
+                    data: Array(100).fill(0),
+                    borderColor: '#00ff00',
+                    borderWidth: 2,
+                    pointRadius: 0,
+                    tension: 0.2, // Línea curva suave
+                    fill: true,
+                    backgroundColor: 'rgba(0, 255, 0, 0.1)'
+                }]
+            },
+            options: {
+                responsive: true,
+                animation: false, 
+                scales: {
+                    y: {
+                        min: 0,
+                        max: 1024, // Rango máximo del Arduino
+                        grid: { color: '#333' },
+                        ticks: { color: '#0f0' }
+                    },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+
+        // Conexión Web Serial API
+        let port;
+        let keepReading = false;
+
+        document.getElementById('connectBtn').addEventListener('click', async () => {
+            if ("serial" in navigator) {
+                try {
+                    port = await navigator.serial.requestPort();
+                    await port.open({ baudRate: 9600 });
+                    
+                    document.getElementById('connectBtn').innerText = "✅ RECIBIENDO DATOS...";
+                    document.getElementById('connectBtn').disabled = true;
+                    
+                    keepReading = true;
+                    readSerialLoop();
+                } catch (err) {
+                    console.error("Error:", err);
+                    alert("Error al conectar. Asegúrate de elegir el puerto correcto.");
+                }
+            } else {
+                alert("Necesitas usar Google Chrome o Edge.");
+            }
+        });
+
+        async function readSerialLoop() {
+            const textDecoder = new TextDecoderStream();
+            const readableStreamClosed = port.readable.pipeTo(textDecoder.writable);
+            const reader = textDecoder.readable.getReader();
+            
+            let buffer = "";
+
+            try {
+                while (keepReading) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += value;
+                    let lines = buffer.split('\n');
+                    buffer = lines.pop(); // Guardar fragmento incompleto
+
+                    for (let line of lines) {
+                        // Limpiamos espacios y convertimos a número
+                        const dato = parseInt(line.trim());
+                        if (!isNaN(dato)) {
+                            actualizarGrafica(dato);
+                        }
+                    }
+                }
+            } catch (error) {
+                console.error("Error de lectura:", error);
+            }
+        }
+
+        function actualizarGrafica(valor) {
+            chart.data.labels.shift();
+            chart.data.datasets[0].data.shift();
+            chart.data.labels.push('');
+            chart.data.datasets[0].data.push(valor);
+            chart.update();
+        }
+    </script>
+</body>
+</html>
